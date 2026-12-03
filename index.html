@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>找到缠见</title>
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#17202e;--muted:#6b778c;--line:#e3e8ef;--brand:#172b4d;--accent:#1d5bd8;--ok:#1f7a4d;--bad:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1623;--card:#172131;--ink:#e8edf5;--muted:#9aa6b8;--line:#2a3547;--accent:#6c9cff;--ok:#4fc38a;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+main{max-width:520px;margin:0 auto;padding:28px 16px 40px}
+h1{font-size:24px;margin:0 0 4px}p{margin:0}.sub{color:var(--muted);font-size:14px;margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.go{display:block;width:100%;text-align:center;background:var(--accent);color:#fff;text-decoration:none;font-weight:700;border-radius:12px;padding:14px;font-size:17px}
+.entry{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.entry:first-of-type{border-top:0}
+.entry a{color:var(--accent);word-break:break-all;font-size:14px}.st{font-size:13px;white-space:nowrap}.st.ok{color:var(--ok)}.st.bad{color:var(--bad)}
+.qr{display:block;width:200px;max-width:100%;margin:10px auto 0;border-radius:8px;background:#fff}
+small{color:var(--muted);font-size:12px}h2{font-size:15px;margin:0 0 8px}
+</style>
+</head>
+<body>
+<main>
+<h1>找到缠见</h1>
+<p class="sub">缠见换了地址也能从这里进。把这一页收藏好，打不开网站时回来看。</p>
+<div class="card" id="best"><p id="status">正在核对最新地址…</p></div>
+<div class="card"><h2>所有入口</h2><div id="list"><small>读取中…</small></div></div>
+<div class="card" id="contact" hidden><h2>联系站长</h2><p style="font-size:14px">都打不开？加站长微信问新地址。</p><img class="qr" id="qr" alt="站长微信二维码"></div>
+<p><small id="meta"></small></p>
+<p><small>地址列表经站长签名，本页会核对签名，对不上的一律不用。缠见是投研工具，不承诺收益，投资有风险。</small></p>
+</main>
+<script>
+const PUB={kty:"EC",crv:"P-256",x:"l7U3JEsZjBI0yoTTgxq7UVHrGRpgaD_4S9NyT5mjFaU",y:"wjV7_qN-7jGKDGIhpX6OOi9uoSR7-Nq2OjnzJ-24KJQ"};
+const b64u=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+async function verify(file){
+  if(!file||typeof file.payload!=="string"||typeof file.sig!=="string")return null;
+  if(!(crypto&&crypto.subtle))return null;
+  const key=await crypto.subtle.importKey("jwk",PUB,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+  const ok=await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},key,b64u(file.sig),new TextEncoder().encode(file.payload));
+  if(!ok)return null;const p=JSON.parse(file.payload);return p&&p.v===1&&Array.isArray(p.entries)?p:null;
+}
+async function alive(url){
+  const c=new AbortController();const t=setTimeout(()=>c.abort(),6000);
+  try{await fetch(url+"/manifest.webmanifest?probe="+Date.now(),{mode:"no-cors",cache:"no-store",signal:c.signal});return true}catch{return false}finally{clearTimeout(t)}
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+(async()=>{
+  const status=document.getElementById("status"),list=document.getElementById("list"),best=document.getElementById("best");
+  let p=null;
+  try{p=await verify(await (await fetch("beacon.json?t="+Date.now(),{cache:"no-store"})).json())}catch{}
+  if(!p){status.textContent="地址列表读取失败或签名不对。请刷新重试，或加站长微信。";list.innerHTML="<small>暂无</small>";}
+  else{
+    document.getElementById("meta").textContent="地址更新于 "+new Date(p.at).toLocaleString("zh-CN",{hour12:false});
+    if(p.contact&&p.contact.wechat){document.getElementById("qr").src=p.contact.wechat;document.getElementById("contact").hidden=false;}
+    list.innerHTML=p.entries.map((e,i)=>`<div class="entry"><a href="${esc(e.url)}/" rel="noopener">${esc(e.label)}：${esc(e.url)}</a><span class="st" id="s${i}">检查中</span></div>`).join("");
+    const res=await Promise.all(p.entries.map(async(e,i)=>{const ok=await alive(e.url);const s=document.getElementById("s"+i);s.textContent=ok?"能打开":"打不开";s.className="st "+(ok?"ok":"bad");return ok}));
+    const i=res.indexOf(true);
+    if(i>=0){best.innerHTML=`<a class="go" href="${esc(p.entries[i].url)}/">进入缠见</a><p style="margin-top:10px"><small>如果手机桌面上的「缠见」图标打不开，从这里进去后在浏览器菜单里重新「添加到主屏幕」。</small></p>`;}
+    else status.textContent="现在所有入口都打不开，可能在维护。稍后刷新，或加站长微信。";
+  }
+})();
+</script>
+</body>
+</html>
